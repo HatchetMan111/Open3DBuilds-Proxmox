@@ -222,8 +222,20 @@ def main() -> int:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=CHROME_ARGS)
 
+        coop_notes: list[str] = []
+
+        def note_console(msg: str, url: str) -> None:
+            # COOP/COEP-Header werden über HTTP (nicht localhost) vom Browser ignoriert –
+            # das erzeugt eine Konsolen-Warnung als "error". Die App nutzt kein
+            # SharedArrayBuffer/crossOriginIsolated, daher funktional harmlos (LAN-HTTP).
+            if "Cross-Origin-Opener-Policy header has been ignored" in msg:
+                if msg not in coop_notes:
+                    coop_notes.append(msg)
+                return
+            console_errors.append(f"{url}: {msg}")
+
         def attach(page) -> None:
-            page.on("console", lambda m: console_errors.append(f"{page.url}: {m.text}") if m.type == "error" else None)
+            page.on("console", lambda m: note_console(m.text, page.url) if m.type == "error" else None)
             page.on("pageerror", lambda e: console_errors.append(f"{page.url}: {e}"))
             page.on("response", lambda r: console_errors.append(f"HTTP {r.status} {r.url}") if r.status >= 400 else None)
 
@@ -303,6 +315,8 @@ def main() -> int:
         issue(f"Browser-Konsole/Netzwerk: {len(console_errors)} Fehler – {uniq}")
     else:
         ok("Browser-Konsole/Netzwerk: keine Fehler/404")
+    if coop_notes:
+        upstream("LAN-HTTP: COOP/COEP-Header ignoriert (Browser-Hinweis, App nutzt kein SharedArrayBuffer – funktional harmlos)")
 
     print("\n════════════════════════════════════════════════════════════")
     print(f"UI-CHECK: {PASSED} grün, {len(ISSUES)} Probleme, {len(UPSTREAM)} Upstream-Hinweise")

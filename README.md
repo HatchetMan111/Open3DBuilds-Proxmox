@@ -149,7 +149,26 @@ Nach Änderungen: `systemctl restart open3dbuilds` im CT (`pct enter <ID>`). `--
 
 ## Tests / Live-Nachweis
 
-<!-- LIVE_PROOF -->
+**Live-Test am 29.12.2026 auf ProxSmartHome (PVE 9.1.1, Kernel 6.17.2-2-pve, `root@10.120.1.11`)** – Installer-Commit `a6864d6`, Upstream `open3dbuilds/open3dbuilds` Tag `v1.0.0` (Commit `0019011f`):
+
+| Prüfung | Ergebnis |
+|---|---|
+| One-Liner (veröffentlicht, Raw-Link) | `-- --non-interactive --id 123 --disk 8 --storage local-lvm` → **Exit 0** (Start 22:21:44, CT 123, App-Build 1,1 GB in `/opt/open3dbuilds`) |
+| Ressourcen-CT (real) | `hostname: open3dbuilds`, `unprivileged: 1`, `onboot: 1`, `features: nesting=1,keyctl=1`, 2 vCPU, 4096 MB RAM, 2048 MB Swap, `rootfs: local-lvm:vm-123-disk-0,size=8G` (2,2 GB belegt, 5,2 GB frei) |
+| Laufzeit | Node **v22.24.0**, pnpm **10.33.2**, Version-Datei `OPEN3DBUILDS_VERSION=1.0.0` |
+| Dienst | `systemctl is-active open3dbuilds` = `active`, `User=open3dbuilds`, `FragmentPath=/etc/systemd/system/open3dbuilds.service` |
+| HTTP-Verifikation | `GET http://10.120.1.61:8805/` = **200**, `/wasm/manifold.wasm` = 200, `/wasm/replicad_single.wasm` = 200, `POST /api/bridge/session` von LAN-IP = **403** (nur localhost) |
+| Reboot-Test | `pct reboot 123` → nach 2×2 s wieder `service=active`, HTTP 200, IP unverändert 10.120.1.61/24; nach dem Update erneut grün |
+| Update (gleiche Version) | `-- --update --id 123` → Exit 0, „Bereits auf Version 1.0.0 – kein Neubau nötig“, Dienst neu gestartet, HTTP 200 |
+| Update mit Neubau | `.next/BUILD_ID` entfernt + `.env`-Marker angelegt → erster Lauf **fand Bug**: `git fetch` als root scheiterte an `safe.directory` (Exit 128, `detected dubious ownership`, da `/opt/open3dbuilds` dem Dienstuser gehört) → Fix `a6864d6` gepusht → zweiter Lauf über den veröffentlichten One-Liner: **Exit 0**, „Update-Build fertig“, **`.env`-Hash vorher = nachher** (`b554737d…`), `BUILD_ID` wieder da, Service active, HTTP 200 |
+| Status | `-- --status` (ohne `--id`) findet CT 123 per Hostname automatisch → `running`, `active`, `HTTP 200`, `Version 1.0.0`, Exit 0 |
+| UI-Check (Playwright/Chromium, Live-Instanz) | **45 grün, 0 Probleme, 40 Upstream-Hinweise**: Landing + Workbench über Desktop 768/1024/1280/1440/1920 px und Mobile 320/360/375/390/414/430 px ohne horizontales Scrollen/Überläufer; Beispiel „Adjustable Phone Stand“ lädt im Headless-Browser (3D-Canvas gerendert, WASM lokal geladen, **keine jsDelivr-Requests**); keine 404/JS-Fehler |
+| PWA-Basis | `/manifest.webmanifest` = 200 (`display: standalone`, `name`, `short_name`), `/icon.svg` = 200; **Upstream-Hinweise:** keine 192/512-Icons, kein Apple-Touch-Icon, kein Service Worker (online-only), `<textarea>` 14,5 px (iOS-Auto-Zoom möglich), `overflow-x: visible`/`overscroll-behavior-x: auto`, COOP/COEP-Header werden über LAN-HTTP ignoriert (App nutzt kein SharedArrayBuffer – funktional harmlos) |
+| Vorschaubilder | `docs/preview.png` (1440×900, Workbench mit Telefonständer, Live-Instanz), `docs/preview-mobile.png` (390×844, Landing) |
+| Mock-Harness | `bash harness/run.sh` → **211 Assertions grün, 0 fehlgeschlagen (40 Cases)**; `bash -n` + `shellcheck -S warning` sauber |
+
+Hinweis zum Test-Lauf: Auf ProxSmartHome war der Thin-Pool nur noch mit ~16,4 GB frei und `local` (dir) mit ~10,1 GB; Default `--disk 12` hätte die Reserve-Regel korrekt abgebrochen. Deshalb lief der Live-Test mit `--disk 8 --storage local-lvm` (Explizit-Warnung „Reserve-Regel nicht erfüllt“ erschien wie vorgesehen, CT nutzt real 2,2 GB). Nach dem Test: 5,2 GB im CT frei, Host-`local-lvm` 91,22 % belegt (14,5 GB frei). Die Live-Instanz bleibt auf **CT 123 @ http://10.120.1.61:8805/** laufen.
+
 
 ## Lizenz
 
