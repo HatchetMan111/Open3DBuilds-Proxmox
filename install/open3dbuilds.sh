@@ -624,6 +624,10 @@ if [ ! -d "$APP_DIR/.git" ]; then
   echo ">>> Upstream ${TAG} klonen"
   git clone --depth 1 --branch "$TAG" "$UPSTREAM_GIT" "$APP_DIR"
 fi
+# /opt/open3dbuilds gehört dem Dienstuser; als root braucht Git sonst safe.directory.
+if ! git config --global --get-all safe.directory 2>/dev/null | grep -qxF "$APP_DIR"; then
+  git config --global --add safe.directory "$APP_DIR"
+fi
 cd "$APP_DIR"
 
 # Selbsthosting-Patch: Der Overlap-Worker lädt Manifold sonst vom jsDelivr-CDN
@@ -821,6 +825,12 @@ export HOME=/root
 export NEXT_TELEMETRY_DISABLED=1
 APP_DIR="$1"; VERSION="$2"; TAG="$3"; INSTALLER_VERSION="$4"
 cd "$APP_DIR"
+
+# Der Build-Ordner gehört dem Dienstuser open3dbuilds; als root verweigert Git
+# sonst den Zugriff (detected dubious ownership, Exit 128).
+if ! git config --global --get-all safe.directory 2>/dev/null | grep -qxF "$APP_DIR"; then
+  git config --global --add safe.directory "$APP_DIR"
+fi
 
 echo ">>> Wechsle auf ${TAG}"
 git fetch --depth 1 origin "+refs/tags/${TAG}:refs/tags/${TAG}"
