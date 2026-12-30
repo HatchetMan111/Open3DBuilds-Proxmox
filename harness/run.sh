@@ -299,6 +299,8 @@ case "$cmd" in
     exit 0 ;;
   stop)
     [[ -f "$HS/ct_${id}.status" ]] || { echo "mock: CT $id unbekannt" >&2; exit 2; }
+    # PVE 9 kennt kein --timeout bei `pct stop` – echte CLI lehnt das mit Exit 255 ab.
+    if (( $# > 0 )); then echo "mock: Unknown option: $1 / 400 unable to parse option" >&2; exit 255; fi
     echo "stopped" > "$HS/ct_${id}.status"
     /bin/sed -i "s|^$id .*|$id stopped $(cat "$HS/ct_${id}.hostname" 2>/dev/null || echo ct-$id)|" "$HS/ct_list"
     rm -f "$HS/svc_open3dbuilds.active" "$HS/app_running"
@@ -1121,7 +1123,7 @@ t "--uninstall --yes entfernt Container"
 reset_state
 ec=$(run_installer --non-interactive --id 150); assert_exit 0 "$ec"
 ec=$(run_installer --uninstall --id 150 --yes); assert_exit 0 "$ec"
-assert_calls 1 "pct stop 150 --timeout 60"
+assert_calls 1 "pct stop 150"
 assert_calls 1 "pct destroy 150 --purge"
 assert_no_file "$HS/ct_150.status"
 assert_out "entfernt."

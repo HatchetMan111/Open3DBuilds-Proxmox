@@ -970,7 +970,13 @@ uninstall_script() {
     [[ "$answer" =~ ^[jJyY]$ ]] || { msg_info "Abgebrochen."; exit 0; }
   fi
   if container_running; then
-    pct stop "$CTID" --timeout 60 || true
+    # PVE 9 kennt bei `pct stop` kein --timeout (nur `pct shutdown`); stop beendet sofort.
+    pct stop "$CTID" || true
+    local wait_i=0
+    while container_running && (( wait_i < 15 )); do
+      sleep 1
+      wait_i=$((wait_i + 1))
+    done
   fi
   pct destroy "$CTID" --purge
   msg_ok "Container ${CTID} (${APP_NAME}) entfernt."
@@ -1094,7 +1100,12 @@ main() {
         die "--force im non-interactive Modus benötigt --yes."
       fi
       local forced_id="$CTID"
-      pct stop "$CTID" --timeout 60 2>/dev/null || true
+      pct stop "$CTID" 2>/dev/null || true
+      local wait_i=0
+      while container_running && (( wait_i < 15 )); do
+        sleep 1
+        wait_i=$((wait_i + 1))
+      done
       pct destroy "$CTID" --purge
       msg_ok "Alter Container ${forced_id} entfernt – Neuinstallation folgt."
       CTID="$forced_id"
