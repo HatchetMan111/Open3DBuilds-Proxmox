@@ -149,26 +149,29 @@ Nach Änderungen: `systemctl restart open3dbuilds` im CT (`pct enter <ID>`). `--
 
 ## Tests / Live-Nachweis
 
-**Live-Test am 29.12.2026 auf ProxSmartHome (PVE 9.1.1, Kernel 6.17.2-2-pve, `root@10.120.1.11`)** – Installer-Commit `a6864d6`, Upstream `open3dbuilds/open3dbuilds` Tag `v1.0.0` (Commit `0019011f`):
+**Live-Tests am 29./30.12.2026 auf ProxSmartHome (PVE 9.1.1, Kernel 6.17.2-2-pve, `root@10.120.1.11`)** – Installer-Commit `e8177b8`, Upstream `open3dbuilds/open3dbuilds` Tag `v1.0.0` (Commit `0019011f`):
 
 | Prüfung | Ergebnis |
 |---|---|
-| One-Liner (veröffentlicht, Raw-Link) | `-- --non-interactive --id 123 --disk 8 --storage local-lvm` → **Exit 0** (Start 22:21:44, CT 123, App-Build 1,1 GB in `/opt/open3dbuilds`) |
+| Erst-Install (veröffentlichter One-Liner) | `-- --non-interactive --id 123 --disk 8 --storage local-lvm` → **Exit 0** (Start 29.12. 22:21:44, CT 123, App-Build 1,1 GB in `/opt/open3dbuilds`) |
 | Ressourcen-CT (real) | `hostname: open3dbuilds`, `unprivileged: 1`, `onboot: 1`, `features: nesting=1,keyctl=1`, 2 vCPU, 4096 MB RAM, 2048 MB Swap, `rootfs: local-lvm:vm-123-disk-0,size=8G` (2,2 GB belegt, 5,2 GB frei) |
 | Laufzeit | Node **v22.24.0**, pnpm **10.33.2**, Version-Datei `OPEN3DBUILDS_VERSION=1.0.0` |
 | Dienst | `systemctl is-active open3dbuilds` = `active`, `User=open3dbuilds`, `FragmentPath=/etc/systemd/system/open3dbuilds.service` |
 | HTTP-Verifikation | `GET http://10.120.1.61:8805/` = **200**, `/wasm/manifold.wasm` = 200, `/wasm/replicad_single.wasm` = 200, `POST /api/bridge/session` von LAN-IP = **403** (nur localhost) |
+| **Default-Install** (nur `--id 125`, sonst keine Flags) | **Exit 0**: Storage automatisch **`local-lvm`** über Stufe 2 („Thin-Pool-Reserve von 25 % ist nicht mehr verfügbar – nach 8 GB bleiben 5,8 GB frei (mind. 5 GB). Host-Root-Storage (dir) wird vermieden.“; Pool hatte 13,8 GB frei), CT 125 @ 10.120.1.95, 2 vCPU / 4096 MB / 8 GB, Health 200, WASM 200, Bridge 403; `pct reboot 125` nach 1×2 s wieder grün; `--update` (gleiche Version) Exit 0; `--status --id 125` Exit 0 |
+| Wiederholter Default-Aufruf ohne `--id` | findet den bestehenden CT 123 per Hostname → **Update-Flow** (idempotent), Exit 0, „Bereits auf Version 1.0.0 – kein Neubau nötig“ |
+| **`--uninstall --yes`** (live, CT 125) | **Exit 0**, „Container 125 (open3dbuilds) entfernt.“, `pct status 125` danach nicht mehr vorhanden; CT 123 unberührt (HTTP 200). Dabei gefunden: **PVE 9 kennt bei `pct stop` kein `--timeout`** (Exit 255 „Unknown option: timeout“) → Fix `e8177b8` (`pct stop` + Warteschleife) |
+| **`--force --yes`** (live, CT 125) | **Exit 0**: „Alter Container 125 entfernt – Neuinstallation folgt.“, Neu-Install inkl. Build (neue DHCP-IP 10.120.1.210), Storage Stufe 2, Health/WASM/Bridge grün; anschließend per `--uninstall --id 125 --yes` entfernt (Exit 0). Test-CT 125 damit abgeräumt; **Live-Instanz bleibt CT 123** |
 | Reboot-Test | `pct reboot 123` → nach 2×2 s wieder `service=active`, HTTP 200, IP unverändert 10.120.1.61/24; nach dem Update erneut grün |
 | Update (gleiche Version) | `-- --update --id 123` → Exit 0, „Bereits auf Version 1.0.0 – kein Neubau nötig“, Dienst neu gestartet, HTTP 200 |
 | Update mit Neubau | `.next/BUILD_ID` entfernt + `.env`-Marker angelegt → erster Lauf **fand Bug**: `git fetch` als root scheiterte an `safe.directory` (Exit 128, `detected dubious ownership`, da `/opt/open3dbuilds` dem Dienstuser gehört) → Fix `a6864d6` gepusht → zweiter Lauf über den veröffentlichten One-Liner: **Exit 0**, „Update-Build fertig“, **`.env`-Hash vorher = nachher** (`b554737d…`), `BUILD_ID` wieder da, Service active, HTTP 200 |
 | Status | `-- --status` (ohne `--id`) findet CT 123 per Hostname automatisch → `running`, `active`, `HTTP 200`, `Version 1.0.0`, Exit 0 |
-| UI-Check (Playwright/Chromium, Live-Instanz) | **45 grün, 0 Probleme, 40 Upstream-Hinweise**: Landing + Workbench über Desktop 768/1024/1280/1440/1920 px und Mobile 320/360/375/390/414/430 px ohne horizontales Scrollen/Überläufer; Beispiel „Adjustable Phone Stand“ lädt im Headless-Browser (3D-Canvas gerendert, WASM lokal geladen, **keine jsDelivr-Requests**); keine 404/JS-Fehler |
+| UI-Check (Playwright/Chromium, Live-Instanz) | **45 grün, 0 Probleme, 40 Upstream-Hinweise** (auf CT 123 und CT 125): Landing + Workbench über Desktop 768/1024/1280/1440/1920 px und Mobile 320/360/375/390/414/430 px ohne horizontales Scrollen/Überläufer; Beispiel „Adjustable Phone Stand“ lädt im Headless-Browser (3D-Canvas gerendert, WASM lokal geladen, **keine jsDelivr-Requests**); keine 404/JS-Fehler |
 | PWA-Basis | `/manifest.webmanifest` = 200 (`display: standalone`, `name`, `short_name`), `/icon.svg` = 200; **Upstream-Hinweise:** keine 192/512-Icons, kein Apple-Touch-Icon, kein Service Worker (online-only), `<textarea>` 14,5 px (iOS-Auto-Zoom möglich), `overflow-x: visible`/`overscroll-behavior-x: auto`, COOP/COEP-Header werden über LAN-HTTP ignoriert (App nutzt kein SharedArrayBuffer – funktional harmlos) |
 | Vorschaubilder | `docs/preview.png` (1440×900, Workbench mit Telefonständer, Live-Instanz), `docs/preview-mobile.png` (390×844, Landing) |
-| Mock-Harness | `bash harness/run.sh` → **211 Assertions grün, 0 fehlgeschlagen (40 Cases)**; `bash -n` + `shellcheck -S warning` sauber |
+| Mock-Harness | `bash harness/run.sh` → **227 Assertions grün, 0 fehlgeschlagen (43 Cases)** inkl. interaktivem Enter-Durchlauf, striktem `pct stop`-Mock (lehnt `--timeout` wie PVE 9 ab) und Storage-Stufen; `bash -n` + `shellcheck -S warning` sauber |
 
-Hinweis zum Test-Lauf: Auf ProxSmartHome war der Thin-Pool nur noch mit ~16,4 GB frei und `local` (dir) mit ~10,1 GB; Default `--disk 12` hätte die Reserve-Regel korrekt abgebrochen. Deshalb lief der Live-Test mit `--disk 8 --storage local-lvm` (Explizit-Warnung „Reserve-Regel nicht erfüllt“ erschien wie vorgesehen, CT nutzt real 2,2 GB). Nach dem Test: 5,2 GB im CT frei, Host-`local-lvm` 91,22 % belegt (14,5 GB frei). Die Live-Instanz bleibt auf **CT 123 @ http://10.120.1.61:8805/** laufen.
-
+Hinweis zum Test-Lauf: ProxSmartHome war während der Tests knapp (Thin-Pool ~12–14 GB frei bei 157,5 GiB Poolgröße, `local`-dir ~8,3–10,1 GB). Die Default-Disk von **8 GB** passt real problemlos (belegt 2,2 GB); die Storage-Wahl greift auf Stufe 2 (Thin-Pool mit mind. 5 GB Rest, mit Warnung) statt die Host-Root-Platte zu füllen. Am 30.12. lief der Host unter hoher Fremdlast (Load ~20–40), daher dauerten `pnpm install`/`next build` beim `--force`-Test ~8 Min. statt ~2 Min. – funktional grün. Nach allen Tests: CT 125 entfernt, **Live-Instanz CT 123 @ http://10.120.1.61:8805/** läuft.
 
 ## Lizenz
 
