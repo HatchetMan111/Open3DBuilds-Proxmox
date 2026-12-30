@@ -757,6 +757,17 @@ run_installer_bash_c() {
   echo "$ec"
 }
 
+run_installer_interactive() {
+  local input="$1" ec
+  printf '%b' "$input" | ( unshare -r env -i PATH="$HOSTBIN:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+      HARNESS_STATE="$HS" HOME=/root TERM=dumb LANG=C.UTF-8 \
+      OPEN3DBUILDS_LOG_FILE="$CUR_DIR/installer.log" \
+      bash "$SCRIPT" < /dev/stdin > "$CUR_DIR/out.log" 2>&1 )
+  ec=$?
+  /bin/sleep 0.15
+  echo "$ec"
+}
+
 APP_MOCK="$MK/opt/open3dbuilds"
 UNIT_MOCK="$MK/etc/systemd/system/open3dbuilds.service"
 VER_MOCK="$APP_MOCK/.open3dbuilds-installer-version"
@@ -834,7 +845,7 @@ assert_out "erfolgreich installiert"
 assert_out "http://10.120.5.42:8805/"
 assert_out "CTID      : 150"
 assert_out "Version   : 1.0.0 (Upstream-Tag v1.0.0"
-assert_out "2 vCPU, 4096 MB RAM, 12 GB Disk"
+assert_out "2 vCPU, 4096 MB RAM, 8 GB Disk"
 assert_out "local-lvm (Thin-Pool"
 assert_out "Login     : keins"
 assert_out "Root-PW   : "
@@ -849,7 +860,7 @@ assert_out "WASM-Kernel lokal erreichbar"
 assert_fcontains "$HS/ct_150.create" "--hostname open3dbuilds"
 assert_fcontains "$HS/ct_150.create" "--unprivileged 1"
 assert_fcontains "$HS/ct_150.create" "--features nesting=1,keyctl=1"
-assert_fcontains "$HS/ct_150.create" "--rootfs local-lvm:12"
+assert_fcontains "$HS/ct_150.create" "--rootfs local-lvm:8"
 assert_fcontains "$HS/ct_150.create" "--memory 4096"
 assert_fcontains "$HS/ct_150.create" "--cores 2"
 assert_fcontains "$HS/ct_150.create" "--swap 2048"
@@ -883,6 +894,18 @@ assert_calls 1 "useradd --system --home-dir"
 assert_calls 1 "chown -R open3dbuilds:open3dbuilds"
 assert_calls 1 "systemctl restart open3dbuilds"
 assert_no_calls "pct destroy 150"
+
+t "Interaktiver Default-Durchlauf (Enter für alle Vorgaben)"
+reset_state
+ec=$(run_installer_interactive '\n\n\n\n\n\n\n'); assert_exit 0 "$ec"
+assert_out "erfolgreich installiert"
+assert_out "2 vCPU, 4096 MB RAM, 8 GB Disk"
+assert_fcontains "$HS/ct_150.create" "--hostname open3dbuilds"
+assert_fcontains "$HS/ct_150.create" "--unprivileged 1"
+assert_fcontains "$HS/ct_150.create" "--rootfs local-lvm:8"
+assert_out "Root-PW   : "
+assert_file "$UNIT_MOCK"
+assert_file "$APP_MOCK/.next/BUILD_ID"
 
 t "NodeSource-Zweig (Node 20 vorhanden → Node 22 installieren)"
 reset_state
@@ -939,7 +962,30 @@ local-lvm     lvmthin     active       165195776       158195776         7000000
 ROWS
 ec=$(run_installer --non-interactive --id 150); assert_exit 0 "$ec"
 assert_out "Storage automatisch gewählt: local"
-assert_fcontains "$HS/ct_150.create" "--rootfs local:12"
+assert_fcontains "$HS/ct_150.create" "--rootfs local:8"
+
+t "Knapper Host: Thin ohne 25%-Reserve, aber ≥5 GB frei → Thin-Pool statt Host-Root"
+reset_state
+cat > "$HS/pvesm_rows" <<'ROWS'
+Name             Type     Status     Total (KiB)      Used (KiB) Available (KiB)        %
+local             dir     active        71126168        58526168        12600000   82.30%
+local-lvm     lvmthin     active       165195776       150995776        14200000   91.40%
+ROWS
+ec=$(run_installer --non-interactive --id 150); assert_exit 0 "$ec"
+assert_out "Storage automatisch gewählt: local-lvm"
+assert_out "Reserve von 25 % ist nicht mehr verfügbar"
+assert_fcontains "$HS/ct_150.create" "--rootfs local-lvm:8"
+
+t "Thin auch mit 5-GB-Minimum zu voll → dir-Storage"
+reset_state
+cat > "$HS/pvesm_rows" <<'ROWS'
+Name             Type     Status     Total (KiB)      Used (KiB) Available (KiB)        %
+local             dir     active        71126168        58526168        12600000   82.30%
+local-lvm     lvmthin     active       165195776       154995776        10200000   93.80%
+ROWS
+ec=$(run_installer --non-interactive --id 150); assert_exit 0 "$ec"
+assert_out "Storage automatisch gewählt: local"
+assert_fcontains "$HS/ct_150.create" "--rootfs local:8"
 
 t "Storage: nirgends genug Platz → Abbruch"
 reset_state

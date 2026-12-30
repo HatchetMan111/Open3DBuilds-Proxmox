@@ -73,7 +73,7 @@ CT_IP=""
 CTID=""
 CPU=2
 RAM=4096
-DISK=12
+DISK=8
 SWAP=2048
 BRIDGE="vmbr0"
 UNPRIV=1
@@ -149,7 +149,7 @@ Ressourcen / Container:
   --id ID              Container-ID (Default: nächste freie ID)
   --cores N            vCPUs (Default: 2)
   --memory MB          RAM in MB (Default: 4096)
-  --disk GB            Root-Disk in GB (Default: 12)
+  --disk GB            Root-Disk in GB (Default: 8)
   --swap MB            Swap in MB (Default: 2048)
   --storage NAME       Storage für rootfs (Default: automatisch, Thin-Pool mit Reserve zuerst)
   --template-storage S Template-Storage (Default: local)
@@ -319,7 +319,7 @@ apply_runtime_defaults() {
   CTID="${OPT_ID:-}"
   CPU="${OPT_CORES:-2}"
   RAM="${OPT_MEMORY:-4096}"
-  DISK="${OPT_DISK:-12}"
+  DISK="${OPT_DISK:-8}"
   SWAP="${OPT_SWAP:-2048}"
   BRIDGE="${OPT_BRIDGE:-vmbr0}"
   UNPRIV="${OPT_UNPRIV:-1}"
@@ -433,16 +433,24 @@ select_storage() {
   fi
 
   rows=$(pvesm_rows)
-  local thin_pick="" thin_pick_avail="" other_pick="" other_pick_avail=""
+  local strict_thin="" strict_thin_avail="" relaxed_thin="" relaxed_thin_avail=""
+  local other_pick="" other_pick_avail="" rem
   while IFS= read -r row; do
     [[ -n "$row" ]] || continue
     read -r name type total avail <<< "$row"
     case "$type" in
       lvmthin|zfspool|btrfs)
+        # Stufe 1: Thin-Pool mit voller Reserve (25 % der Pool-Größe, min. 5 GB).
         reserve=$(LC_ALL=C awk -v t="$total" 'BEGIN { r = t + 0; r = r * 0.25; if (r < 5) r = 5; printf "%.1f", r }')
         fits=$(LC_ALL=C awk -v a="$avail" -v d="$DISK" -v r="$reserve" 'BEGIN { a += 0; d += 0; r += 0; print (a - d >= r) ? "1" : "0" }')
-        if (( fits )) && [[ -z "$thin_pick" ]]; then
-          thin_pick="$name"; thin_pick_avail="$avail"
+        if (( fits )) && [[ -z "$strict_thin" ]]; then
+          strict_thin="$name"; strict_thin_avail="$avail"
+        fi
+        # Stufe 2: Thin-Pool mit absoluter Mindest-Reserve (5 GB) – vor Host-Root
+        # (local dir), wenn der Pool knapp ist (z. B. ProxSmartHome > 90 % belegt).
+        fits=$(LC_ALL=C awk -v a="$avail" -v d="$DISK" 'BEGIN { a += 0; d += 0; print (a - d >= 5) ? "1" : "0" }')
+        if (( fits )) && [[ -z "$relaxed_thin" ]]; then
+          relaxed_thin="$name"; relaxed_thin_avail="$avail"
         fi
         ;;
       dir|lvm)
@@ -454,9 +462,14 @@ select_storage() {
     esac
   done <<< "$rows"
 
-  if [[ -n "$thin_pick" ]]; then
-    STORAGE="$thin_pick"
-    msg_info "Storage automatisch gewählt: ${STORAGE} (Thin-Pool, ${thin_pick_avail} GB frei)"
+  if [[ -n "$strict_thin" ]]; then
+    STORAGE="$strict_thin"
+    msg_info "Storage automatisch gewählt: ${STORAGE} (Thin-Pool, ${strict_thin_avail} GB frei, 25 %-Reserve eingehalten)"
+  elif [[ -n "$relaxed_thin" ]]; then
+    STORAGE="$relaxed_thin"
+    rem=$(LC_ALL=C awk -v a="$relaxed_thin_avail" -v d="$DISK" 'BEGIN { printf "%.1f", a - d }')
+    msg_info "Storage automatisch gewählt: ${STORAGE} (Thin-Pool, ${relaxed_thin_avail} GB frei)"
+    msg_warn "Thin-Pool-Reserve von 25 % ist nicht mehr verfügbar – nach ${DISK} GB bleiben ${rem} GB frei (mind. 5 GB). Host-Root-Storage (dir) wird vermieden."
   elif [[ -n "$other_pick" ]]; then
     STORAGE="$other_pick"
     msg_info "Storage automatisch gewählt: ${STORAGE} (${other_pick_avail} GB frei)"

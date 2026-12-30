@@ -31,17 +31,17 @@ Mit Optionen (direkt hinter dem schließenden Anführungszeichen oder mit `--`):
 bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/Open3DBuilds-Proxmox/main/install/open3dbuilds.sh)" -- --non-interactive --id 150
 ```
 
-**Was das Script tut:** Community-Check (kein offizielles Script) → prüft Storage/Template → legt einen unprivilegierten Debian-13-LXC (Fallback Debian 12, Hostname `open3dbuilds`, `nesting=1,keyctl=1`, `onboot=1`) an → installiert Node.js 22 LTS (NodeSource) + pnpm 10 → klont `open3dbuilds/open3dbuilds` am neuesten Release/Tag (Fallback `1.0.0`) nach `/opt/open3dbuilds` → patcht den Overlap-Worker, damit er dem `NEXT_PUBLIC_WASM_CDN=local`-Schalter folgt → `pnpm install --frozen-lockfile` + `pnpm build` (WASM lokal, `NEXT_TELEMETRY_DISABLED=1`) → legt den Dienstuser `open3dbuilds` an, schreibt die systemd-Unit `open3dbuilds.service` (Next.js `next start`, `-H 0.0.0.0`, Port 8805, Sandbox-Optionen) → Verifikation: `systemctl is-active`, `GET /` = 200, `/wasm/manifold.wasm` + `/wasm/replicad_single.wasm` = 200, Agent-Bridge von LAN-IP = 403.
+**Was das Script tut:** Community-Check (kein offizielles Script) → wählt Storage (Thin-Pool mit Reserve → Thin-Pool mit min. 5 GB Rest → dir/lvm mit Platz, sonst Abbruch) und Template → legt einen unprivilegierten Debian-13-LXC (Fallback Debian 12, Hostname `open3dbuilds`, `nesting=1,keyctl=1`, `onboot=1`) an → installiert Node.js 22 LTS (NodeSource) + pnpm 10 → klont `open3dbuilds/open3dbuilds` am neuesten Release/Tag (Fallback `1.0.0`) nach `/opt/open3dbuilds` → patcht den Overlap-Worker, damit er dem `NEXT_PUBLIC_WASM_CDN=local`-Schalter folgt → `pnpm install --frozen-lockfile` + `pnpm build` (WASM lokal, `NEXT_TELEMETRY_DISABLED=1`) → legt den Dienstuser `open3dbuilds` an, schreibt die systemd-Unit `open3dbuilds.service` (Next.js `next start`, `-H 0.0.0.0`, Port 8805, Sandbox-Optionen) → Verifikation: `systemctl is-active`, `GET /` = 200, `/wasm/manifold.wasm` + `/wasm/replicad_single.wasm` = 200, Agent-Bridge von LAN-IP = 403.
 
 ### Ressourcen
 
 | Lastprofil | vCPU | RAM | Disk | Hinweis |
 |---|---|---|---|---|
-| Standard (empfohlen) | 2 | 4096 MB | 12 GB | Build braucht ~1,7 GB RAM-Spitze (lokal gemessen), `node_modules` ~650 MB + `.next` ~420 MB |
-| Knapp | 2 | 2048–3072 MB | 10 GB | Build kann bei 2 GB RAM in Swap laufen (2 GB Swap default); danach Idle-RAM ~150–300 MB |
-| Komfort | 4 | 4096 MB | 12–16 GB | Schnellerer Build (2–4 Min.), mehr Reserve |
+| Standard (empfohlen) | 2 | 4096 MB | 8 GB | Build braucht ~1,7 GB RAM-Spitze (lokal gemessen), `node_modules` ~650 MB + `.next` ~420 MB; live belegt: 2,2 GB von 8 GB |
+| Knapp | 2 | 2048–3072 MB | 6 GB | Build kann bei 2 GB RAM in Swap laufen (2 GB Swap default); danach Idle-RAM ~150–300 MB |
+| Komfort | 4 | 4096 MB | 12–16 GB | Schnellerer Build (2–4 Min.), mehr Reserve (z. B. bei vielen Updates/Logs) |
 
-Default: **2 vCPU, 4096 MB RAM, 2048 MB Swap, 12 GB Disk**, unprivileged, `onboot: 1`, DHCP auf `vmbr0`, Web-Port **8805**. Storage: automatisch (Thin-Pool zuerst, aber nur mit 25 %/min. 5 GB Reserve; sonst `dir`/`lvm` mit genug Platz; sonst Abbruch vor `pct create`).
+Default: **2 vCPU, 4096 MB RAM, 2048 MB Swap, 8 GB Disk**, unprivileged, `onboot: 1`, DHCP auf `vmbr0`, Web-Port **8805**. Storage automatisch in drei Stufen: ① Thin-Pool (`lvmthin`/`zfspool`/`btrfs`) mit voller Reserve (25 % der Pool-Größe, min. 5 GB) → ② Thin-Pool, wenn nach der Disk noch mind. 5 GB frei sind (Warnung; vermeidet die Host-Root-Platte, wichtig auf > 90 % vollen Pools wie ProxSmartHome) → ③ `dir`/`lvm` mit genug Platz → sonst Abbruch vor `pct create`. Explizit `--storage NAME` überschreibt die Wahl (mit Reserve-Warnung).
 
 ### Optionen
 
@@ -50,7 +50,7 @@ Default: **2 vCPU, 4096 MB RAM, 2048 MB Swap, 12 GB Disk**, unprivileged, `onboo
 | `--id ID` | Container-ID | `pvesh get /cluster/nextid` (CT- und VM-IDs beachtet) |
 | `--storage NAME` | Storage für rootfs | automatisch (Thin-Pool mit Reserve zuerst) |
 | `--template-storage S` | Template-Storage | `local` |
-| `--disk GB` | Root-Disk | `12` |
+| `--disk GB` | Root-Disk | `8` |
 | `--cores N` | vCPUs | `2` |
 | `--memory MB` | RAM | `4096` |
 | `--swap MB` | Swap | `2048` |
